@@ -58,7 +58,7 @@ namespace EterniaCoop
             var jmp = new byte[5];
             jmp[0] = 0xE9;
             BitConverter.GetBytes((int)(s - (f + 5))).CopyTo(jmp, 1);
-            Native.Write(rva, jmp);
+            if (!Native.Write(rva, jmp)) throw new InvalidOperationException("GameNative can't be changed here");
             Plugin.Log.LogInfo(string.Format("Hook at GameNative+0x{0:X}: written once ({1} bytes moved).", rva, len));
             return new IntPtr(t);
         }

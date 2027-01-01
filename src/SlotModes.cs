@@ -13,14 +13,19 @@ namespace EterniaCoop
         static readonly bool[] applied = new bool[4];
         static readonly byte[] remembered = new byte[4];   // a slot's mode before its controller dropped (0 = none)
         static readonly int[] member = new int[4];          // the character in each slot, to forget modes when it changes
-        static long lastParty = -1;
+        static long lastParty = -1, lastGameParty = -1;
 
         public static void Update(int joinMode)
         {
             if (Native.Base == 0) return;
-            long party = Marshal.ReadInt64(Native.At(Rva.PartyIds));   // 4 member ids, 2 bytes each
-            bool partyChanged = party != lastParty;
+            // Four ids, 2 bytes each. With Six Person (3.9) a member chosen in its Party Editor is only in its own list: the
+            // game's keeps an empty slot, and that character stayed on Auto. The game's list still tells when a save loads.
+            int[] ids = CharacterChoice.Party();
+            long party = 0, gameParty = Marshal.ReadInt64(Native.At(Rva.PartyIds));
+            for (int s = 0; s < 4; s++) party |= (long)(ids[s] & 0xFFFF) << (s * 16);
+            bool partyChanged = party != lastParty || gameParty != lastGameParty;
             lastParty = party;
+            lastGameParty = gameParty;
             for (int slot = 1; slot < 4; slot++)
             {
                 int id = (int)((party >> (slot * 16)) & 0xFFFF);
@@ -38,7 +43,7 @@ namespace EterniaCoop
                 }
                 else
                 {
-                    if (now != 0) remembered[slot] = now;   // back to this when the controller returns
+                    if (now != 0 && now <= 2) remembered[slot] = now;   // back to this when the controller returns
                     mode = 0;
                 }
                 if (now == mode) continue;

@@ -19,7 +19,7 @@ namespace BepInEx6Bridge
     [BepInPlugin(Guid, Name, Version)]
     public class Bridge : BaseUnityPlugin
     {
-        public const string Guid = "eterniacoop.bepinex6bridge", Name = "BepInEx 6 Bridge", Version = "1.0.2";
+        public const string Guid = "eterniacoop.bepinex6bridge", Name = "BepInEx 6 Bridge", Version = "1.0.3";
 
         static Assembly shimCore, shimMono;
         static readonly Dictionary<string, Assembly> loadedPlugins = new Dictionary<string, Assembly>(StringComparer.OrdinalIgnoreCase);
@@ -46,6 +46,7 @@ namespace BepInEx6Bridge
             var found = FindPlugins();
             if (found.Count == 0) { Logger.LogInfo("No BepInEx 6 plugins found."); return; }
 
+            LocateCoreModule();
             host = new GameObject("BepInEx6Bridge");
             host.hideFlags = HideFlags.HideAndDontSave;
             DontDestroyOnLoad(host);
@@ -55,6 +56,38 @@ namespace BepInEx6Bridge
                 "Log every 5 seconds how much time the bridged plugins spend in their Unity methods (Update, OnGUI...) " +
                 "and in calls through the bridge. For tracking down lag.").Value;
             if (diagnostics) TimeBridgedPlugins();
+        }
+
+        // BepInEx 5 starts through a changed copy of UnityEngine.CoreModule loaded from memory, so that assembly has no
+        // Location; under BepInEx 6 it has. Plugins that look for the game's assemblies next to it failed (SPBE - Character
+        // Add-On 2.8: "registration unavailable. Invalid path"). Answer with the file it was made from.
+        static Assembly coreModule;
+        static string coreModulePath;
+
+        void LocateCoreModule()
+        {
+            try
+            {
+                coreModule = typeof(UnityEngine.Object).Assembly;
+                if (!string.IsNullOrEmpty(coreModule.Location)) return;
+                coreModulePath = Path.Combine(Paths.ManagedPath, coreModule.GetName().Name + ".dll");
+                if (!File.Exists(coreModulePath)) return;
+                MethodInfo getter = null;
+                for (Type t = coreModule.GetType(); t != null && getter == null; t = t.BaseType)
+                {
+                    var p = t.GetProperty("Location", BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly);
+                    if (p != null) getter = p.GetGetMethod();
+                }
+                new HarmonyLib.Harmony(Guid + ".location").Patch(getter, null,
+                    new HarmonyLib.HarmonyMethod(typeof(Bridge).GetMethod("Located", BindingFlags.Static | BindingFlags.NonPublic)));
+                Logger.LogDebug(coreModule.GetName().Name + " is at " + coreModule.Location);
+            }
+            catch (Exception e) { Logger.LogWarning("Couldn't give UnityEngine.CoreModule its location: " + e.Message); }
+        }
+
+        static void Located(Assembly __instance, ref string __result)
+        {
+            if (string.IsNullOrEmpty(__result) && ReferenceEquals(__instance, coreModule)) __result = coreModulePath;
         }
 
         // ---- diagnostics: time spent per bridged plugin ----
@@ -131,10 +164,12 @@ namespace BepInEx6Bridge
         List<string> FindPlugins()
         {
             var result = new List<string>();
-            string own = Path.GetDirectoryName(Info.Location);
+            // The bridge's own files only (its folder may be plugins itself, or share a name's beginning with another mod's).
+            string shims = Path.Combine(Path.GetDirectoryName(Info.Location), "shim") + Path.DirectorySeparatorChar;
             foreach (string path in Directory.GetFiles(Paths.PluginPath, "*.dll", SearchOption.AllDirectories))
             {
-                if (path.StartsWith(own, StringComparison.OrdinalIgnoreCase)) continue;
+                if (path.Equals(Info.Location, StringComparison.OrdinalIgnoreCase) ||
+                    path.StartsWith(shims, StringComparison.OrdinalIgnoreCase)) continue;
                 try
                 {
                     using (var asm = AssemblyDefinition.ReadAssembly(path))
@@ -151,7 +186,7 @@ namespace BepInEx6Bridge
             try
             {
                 var asm = Assembly.LoadFrom(path);
-                loadedPlugins[asm.GetName().Name] = asm;
+                lock (loadedPlugins) loadedPlugins[asm.GetName().Name] = asm;
                 Type baseType = shimMono.GetType("BepInEx.Unity.Mono.BaseUnityPlugin");
                 Type attrType = shimCore.GetType("BepInEx.BepInPlugin");
                 Type[] types;
@@ -220,8 +255,12 @@ namespace BepInEx6Bridge
             if (name == "BepInEx.Core") return shimCore;
             if (name == "BepInEx.Unity.Mono") return shimMono;
             Assembly a;
-            if (loadedPlugins.TryGetValue(name, out a)) return a;
-            bool fromBridged = args.RequestingAssembly != null && loadedPlugins.ContainsValue(args.RequestingAssembly);
+            bool fromBridged;
+            lock (loadedPlugins)   // other mods' threads look assemblies up too
+            {
+                if (loadedPlugins.TryGetValue(name, out a)) return a;
+                fromBridged = args.RequestingAssembly != null && loadedPlugins.ContainsValue(args.RequestingAssembly);
+            }
             if (name != "0Harmony" && !fromBridged) return null;
             foreach (var loaded in AppDomain.CurrentDomain.GetAssemblies())
                 if (loaded.GetName().Name == name) return loaded;

@@ -32,6 +32,7 @@ $flags = @("/nologo", "/nostdlib", "/noconfig", "/target:library", "/optimize", 
 if ($DebugBuild) {
     $sources += Get-ChildItem "$PSScriptRoot\src\Debug\*.cs" | ForEach-Object { $_.FullName }
     $flags += "/define:COOP_DEBUG"
+    $refs += "/r:$managed\UnityEngine.ScreenCaptureModule.dll"   # TestDriver's pictures
 }
 
 & $csc @flags "/out:$out" @refs @sources

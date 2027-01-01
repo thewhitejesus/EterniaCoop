@@ -29,6 +29,8 @@ namespace EterniaCoop
         static ConfigEntry<string> extraArtes;
         const int RecordsFromParty = -0x8F0, RecordSize = 0xD0, ArteList = 0x7A, ArteListSize = 0x20, LevelCap = 250;
         const int MaxExp = 20000000;   // the game caps EXP here (level 250)
+        static bool sixReady;
+        static float nextLook;
         static string lastExtra;
         static byte[][] wantedArtes;
 
@@ -43,10 +45,17 @@ namespace EterniaCoop
 
         public static void Update()
         {
+            if (Native.Base == 0) return;
+            if (!InGame()) { sixReady = false; return; }
+            if (!sixReady)   // Six Person first: it never finishes starting if the party or its records change under it
+            {
+                if (UnityEngine.Time.unscaledTime < nextLook) return;
+                nextLook = UnityEngine.Time.unscaledTime + 0.5f;
+                if (!(sixReady = TestDriver.SixReady())) return;
+            }
             Heal();
             Records();
-            if (unlock == null || !unlock.Value || Native.Base == 0) return;
-            if (!InGame()) return;
+            if (unlock == null || !unlock.Value) return;
             for (int id = 1; id <= Playable; id++)
             {
                 int free = -1;

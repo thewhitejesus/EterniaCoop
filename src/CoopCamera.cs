@@ -116,7 +116,7 @@ namespace EterniaCoop
             var call = new byte[5];
             call[0] = 0xE8;
             BitConverter.GetBytes((int)rel).CopyTo(call, 1);
-            Native.Write(site, call);
+            if (!Native.Write(site, call)) { Features.Camera = false; return; }
             installed = true;
             Plugin.Log.LogMessage("Co-op camera installed.");
         }

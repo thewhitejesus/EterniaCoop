@@ -3,72 +3,106 @@
 // line) if they differ. Parts that move between builds (jump distances, RIP-relative addresses) were already checked
 // by the site's signature and are left as they are.
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 
 namespace EterniaCoop
 {
     static class NativePatches
     {
-        static bool applied;
+        static int applied;   // players the game was patched for; 0 = not patched
 
         // Input setup (FUN_18940) hardcodes playerCount = 1 and sizes two per-player buffers for one player.
         // Its poll loop (FUN_57768) already runs GetInputInfo/GetStickInfo for every player < playerCount.
-        // Each entry: site, immediate's offset in the instruction, size in bytes, original value, value per player,
-        // belongs to the remap table.
+        // Each entry: site, immediate's offset in the instruction, size in bytes, original value, value per player.
+        // All of them or none: the load menu crashes when the remap table (0x1C entries per player) stays at one player.
         struct Imm
         {
-            public string Site; public int At, Size, Orig, PerPlayer; public bool Remap;
-            public Imm(string site, int at, int size, int orig, int perPlayer, bool remap)
-            { Site = site; At = at; Size = size; Orig = orig; PerPlayer = perPlayer; Remap = remap; }
+            public string Site; public int At, Size, Orig, PerPlayer;
+            public Imm(string site, int at, int size, int orig, int perPlayer)
+            { Site = site; At = at; Size = size; Orig = orig; PerPlayer = perPlayer; }
             public int Rva { get { return Sites.Rva(Site, 0) + At; } }
         }
 
+        // The remap table's two compares take a signed byte: for 5-6 players (0x8C, 0xA8) it reads as a huge unsigned
+        // number, so both always say "too small" and the code goes on to resize the table to the mov's full-size value -
+        // the right size every time (only the shrink branch, never needed, is lost).
         static readonly Imm[] PlayerCountImms =
         {
-            new Imm("Count", 3, 4, 1, 1, false),               // mov dword [rdi+0x10], 1       -> player count
-            new Imm("StickCmp1", 3, 1, 2, 2, false),           // cmp rcx, 2                     stick vector, 2 per player
-            new Imm("StickCmp2", 3, 1, 2, 2, false),           // cmp rax, 2
-            new Imm("StickMovEdx", 1, 4, 2, 2, false),         // mov edx, 2
-            new Imm("StickMovEax", 1, 4, 2, 2, false),         // mov eax, 2
-            new Imm("RemapCmp1", 3, 1, 0x1C, 0x1C, true),      // cmp rcx, 0x1c                  remap table, 0x1c per player
-            new Imm("RemapCmp2", 3, 1, 0x1C, 0x1C, true),      // cmp rax, 0x1c
-            new Imm("RemapMovEdx", 1, 4, 0x1C, 0x1C, true),    // mov edx, 0x1c
-            new Imm("RemapMovEax", 1, 4, 0x1C, 0x1C, true),    // mov eax, 0x1c
-            new Imm("RemapLea", 3, 4, 0x2A0, 0x2A0, true),     // lea rax, [rdx+0x2a0]           (0x1c entries * 24 bytes)
+            new Imm("Count", 3, 4, 1, 1),               // mov dword [rdi+0x10], 1       -> player count
+            new Imm("StickCmp1", 3, 1, 2, 2),           // cmp rcx, 2                     stick vector, 2 per player
+            new Imm("StickCmp2", 3, 1, 2, 2),           // cmp rax, 2
+            new Imm("StickMovEdx", 1, 4, 2, 2),         // mov edx, 2
+            new Imm("StickMovEax", 1, 4, 2, 2),         // mov eax, 2
+            new Imm("RemapCmp1", 3, 1, 0x1C, 0x1C),      // cmp rcx, 0x1c                  remap table, 0x1c per player
+            new Imm("RemapCmp2", 3, 1, 0x1C, 0x1C),      // cmp rax, 0x1c
+            new Imm("RemapMovEdx", 1, 4, 0x1C, 0x1C),    // mov edx, 0x1c
+            new Imm("RemapMovEax", 1, 4, 0x1C, 0x1C),    // mov eax, 0x1c
+            new Imm("RemapLea", 3, 4, 0x2A0, 0x2A0),     // lea rax, [rdx+0x2a0]           (0x1c entries * 24 bytes)
         };
+
+        static readonly string[] Guards = { "LatchGuard", "RemapGuard" };
+        static readonly byte[] GuardCode = { 0x3B, 0x51, 0x10 };   // cmp edx, [rcx+0x10]
 
         static int ReadImm(Imm i) { return i.Size == 1 ? Marshal.ReadByte(Native.At(i.Rva)) : Marshal.ReadInt32(Native.At(i.Rva)); }
 
         // Called from UgxInputManager.Initialize, which GameNative's input setup calls before writing its player count.
-        public static void Apply(int players)
+        // Returns the number of players GameNative now handles: 0 when nothing was patched (then co-op must stay off).
+        // Everything is checked before the first byte is written.
+        public static int Apply(int players)
         {
-            if (applied || Native.Base == 0 || !Features.Core) return;
-            applied = true;
+            if (applied != 0) return applied;   // the game set its input up again: the code still says the first number
+            if (Native.Base == 0 || !Features.Core) return 0;
 
             foreach (var i in PlayerCountImms)
                 if (ReadImm(i) != i.Orig)
                 {
                     Plugin.Log.LogError(string.Format("Unexpected value at GameNative+0x{0:X}: player count not patched", i.Rva));
-                    return;
+                    return 0;
                 }
-            foreach (var i in PlayerCountImms)
-            {
-                if (i.Remap && !Settings.ScaleRemapBuffer.Value) continue;
-                int v = i.PerPlayer * players;
-                Native.Write(i.Rva, i.Size == 1 ? new[] { (byte)v } : BitConverter.GetBytes(v));
-            }
-
+            foreach (string site in Guards)
+                if (!Native.Matches(Sites.Rva(site, 0), GuardCode))
+                {
+                    Plugin.Log.LogError(string.Format("Unexpected code at GameNative+0x{0:X}: player count not patched", Sites.Rva(site, 0)));
+                    return 0;
+                }
             // The per-player helpers the poll loop calls (FUN_57AA0 button latches, FUN_57F20 Switch remap) share
             // global latch flags; later players cleared player 1's and left the camera spinning. Their guard
             // "cmp edx, [rcx+0x10]" (player < count) becomes "cmp edx, 1" so they run for player 1 only.
             // (FUN_57AA0's second half maps each player's buttons to the game's actions - L2/R2/L3 come from there;
-            // CoopBattleInput.MapButtons does that for players 2-4 while it builds their battle pad. Letting the helper
+            // CoopBattleInput.MapButtons does that for players 2-6 while it builds their battle pad. Letting the helper
             // run for them, even without its latch half, spun the field camera again.)
-            if (Settings.HelpersPlayer0Only.Value)
-                foreach (string site in new[] { "LatchGuard", "RemapGuard" })
-                    Native.Patch(Sites.Rva(site, 0), new byte[] { 0x3B, 0x51, 0x10 }, new byte[] { 0x83, 0xFA, 0x01 });
+            // The count (PlayerCountImms[0]) goes in last, once everything that has to fit it is in place. If a write
+            // fails, what was written is put back: all or nothing.
+            var written = new List<KeyValuePair<int, byte[]>>();
+            bool ok = true;
+            foreach (string site in Guards)
+                ok = ok && Put(written, Sites.Rva(site, 0), new byte[] { 0x83, 0xFA, 0x01 });
+            for (int n = PlayerCountImms.Length - 1; n >= 0; n--)
+            {
+                var i = PlayerCountImms[n];
+                int v = i.PerPlayer * players;
+                ok = ok && Put(written, i.Rva, i.Size == 1 ? new[] { (byte)v } : BitConverter.GetBytes(v));
+            }
+            if (!ok)
+            {
+                bool back = true;
+                for (int n = written.Count - 1; n >= 0; n--) back &= Native.Write(written[n].Key, written[n].Value);
+                Plugin.Log.LogError("The player count could not be patched; " + (back ? "the game's code is as it was." : "part of it could not be undone - restart the game."));
+                return 0;
+            }
+            applied = players;
 
             Plugin.Log.LogMessage("GameNative input now handles " + players + " players.");
+            return players;
+        }
+
+        static bool Put(List<KeyValuePair<int, byte[]>> written, int rva, byte[] bytes)
+        {
+            var old = new byte[bytes.Length];
+            Marshal.Copy(Native.At(rva), old, 0, old.Length);
+            written.Add(new KeyValuePair<int, byte[]>(rva, old));
+            return Native.Write(rva, bytes);
         }
 
         static bool appliedLater;
@@ -77,7 +111,7 @@ namespace EterniaCoop
         // Expansion checks those functions' bytes when the game starts and switches itself off if they differ.
         public static void ApplyLater()
         {
-            if (appliedLater || !applied) return;
+            if (appliedLater || applied == 0) return;
             appliedLater = true;
 
             // The battle-results code (FUN_84210) writes 0 (Auto) into party slots 2-4's control mode after every

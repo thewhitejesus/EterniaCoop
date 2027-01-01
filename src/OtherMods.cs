@@ -141,6 +141,7 @@ namespace EterniaCoop
                 Plugin.Log.LogWarning(dropStealWarning + " (It changed game 2.0.0's code at GameNative+0x" + changed.ToString("X") + ".)");
             }
             catch (Exception e) { Plugin.Log.LogWarning("Couldn't check 100% Drop & Steal: " + e.Message); }
+            finally { gameFile = null; }   // several MB, needed for this check only
             return dropStealWarning;
         }
 

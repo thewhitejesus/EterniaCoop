@@ -16,7 +16,7 @@ namespace EterniaCoop
         static BattleCmdFn original;
         static PadBuildFn buildPad;
         static bool installed;
-        static readonly IntPtr[] pads = new IntPtr[4], states = new IntPtr[4];
+        static readonly IntPtr[] pads = new IntPtr[Players.Max], states = new IntPtr[Players.Max];
         static IntPtr savedPad, savedCmd;
         static bool inHook;
 
@@ -26,7 +26,7 @@ namespace EterniaCoop
             if (installed || Native.Base == 0) return;
             installed = true;
 
-            for (int p = 0; p < 4; p++)
+            for (int p = 0; p < Players.Max; p++)
             {
                 pads[p] = Native.Alloc(Rva.PadSize);
                 states[p] = Native.Alloc(Rva.CmdSize);
@@ -51,7 +51,7 @@ namespace EterniaCoop
         {
             battlePatched = true;
             InstallTargetSwitch();
-            if (targetStub != IntPtr.Zero) Plugin.Log.LogMessage("Target switching for players 2-4 installed.");
+            if (targetStub != IntPtr.Zero) Plugin.Log.LogMessage("Target switching for the other players installed.");
             if (Features.Camera) CoopCamera.Install();
         }
 
@@ -64,6 +64,8 @@ namespace EterniaCoop
         // The last battle frame had the battle paused (menu open). Some submenus (Formation...) stop the battle frames
         // altogether: while the pause flag is still set after such a frame, the battle is still on.
         public static volatile bool LastFramePaused;
+
+        static CharacterChoice.Routing route = CharacterChoice.Now;   // who plays whom, taken once per battle frame
 
         static void Hook(IntPtr padHeld)
         {
@@ -80,11 +82,14 @@ namespace EterniaCoop
                 IntPtr obj = Marshal.ReadIntPtr(Native.At(Rva.InputObject));
                 if (obj == IntPtr.Zero) return;
                 int players = Marshal.ReadInt32(obj, 0x10);
+                route = CharacterChoice.Now;
+                CountBlocks();
+                ChangedHands();
                 if (WaterInput.Installed) WaterInput.BeginFrame(KeyboardBlock());
 
                 // Battle menu open (paused). Like the PS1, the menu belongs to whoever opened it (Rva.MenuOpener): its
                 // icon row reads the opener's command block (FUN_10F770: +8 pressed buttons/D-pad, +0 held directions),
-                // while the submenus read player 1's pad. Players 2-4's own pads lack the button latches menus need
+                // while the submenus read player 1's pad. The other players' own pads lack the button latches menus need
                 // (those helpers run for player 1 only - the spinning-camera fix), but player 1 meanwhile listens to
                 // the opener's devices only (Players.ShareWithPlayer1 / MenuOwner; everyone's when paused with Start),
                 // so the opener's block gets player 1's, with clean presses. No pad swapping while the menu is up; the
@@ -94,11 +99,11 @@ namespace EterniaCoop
                 if (paused)
                 {
                     CoopCamera.Paused();
-                    // Holding the target button pauses the battle too. When it's player 2-4's, their input keeps
+                    // Holding the target button pauses the battle too. When it's another player's, their input keeps
                     // running (or the game sees the button released and ends it) and the target switch reads their pad.
                     int targeting = Battle.TargetingBlock();
                     int targetInput = targeting > 0 ? InputOf(targeting) : -1;
-                    bool theirs = targetInput > 0 && targetInput < players && wanted[targeting];
+                    bool theirs = targetInput > 0 && targetInput < players && wanted[targeting] && route.Has[targetInput];
                     int opener = Marshal.ReadByte(Native.At(Rva.MenuOpener)) - 1;   // -1: paused with Start, no owner
                     for (int b = 1; b < Blocks(); b++)
                     {
@@ -110,46 +115,112 @@ namespace EterniaCoop
                     return;
                 }
                 SetTargetPad(IntPtr.Zero);
+                LeaderToggle();
 
-                ControlledSlots();
-                Radar.Mark(wanted, players);
-                if (Features.Camera)
+                if (CharacterChoice.SixInstalled && Battle.BlocksKnown())
                 {
-                    humans[0] = true;       // player 1's character
-                    humans[0] = !CharacterChoice.LeaderAuto;
-                    for (int b = 1; b < humans.Length; b++) humans[b] = wanted[b] && (b >= 4 || b < players);
-                    CoopCamera.Update(humans);
+                    CharacterChoice.SixSeen(Battle.SixBlocks());
+                    if (!sixNoted) NoteSixPerson();
                 }
+                ControlledSlots();
+                humans[0] = !route.LeaderAuto;   // player 1's character
+                for (int b = 1; b < humans.Length; b++) humans[b] = wanted[b] && InputOf(b) < players;
+                Radar.Mark(humans);
+                if (Features.Camera) CoopCamera.Update(humans);
                 for (int b = 1; b < Blocks(); b++)
                 {
                     int p = InputOf(b);
-                    if (wanted[b] && p > 0 && p < players && p < 4) RunPlayer(obj, p, b);
+                    if (wanted[b] && p > 0 && p < players && p < Players.Max) RunPlayer(obj, p, b);
                 }
             }
             catch (Exception e) { Plugin.Log.LogError("Co-op battle input: " + e); }
             finally { inHook = false; }
         }
 
-        // Command blocks the hook fills: 1-3, and Six Person's 4-5 while character choice sends someone there. Only
-        // when Six Person has moved the blocks into its own six-block memory: in the game's own memory the four blocks
+        // R3 is also the game's own button for the leader's Auto mode, and the controller manager opens with L3 + R3 held for
+        // half a second: the game had seen R3 by then, so opening the manager in battle left the leader on Auto. A change
+        // of the leader's mode in the second before the manager opened (with the leader's own controller) is taken back.
+        static volatile int managerOpened;   // Environment.TickCount, 0 = nothing to do
+        static int leaderSeen = -1, leaderBefore, leaderChanged, leaderChecked;
+        const int ToggleWindow = 1000;       // ms
+
+        public static void OpenedWithLeadersR3() { managerOpened = Environment.TickCount | 1; }
+
+        static void LeaderToggle()   // once per battle frame that isn't paused
+        {
+            IntPtr actors = Battle.Actors();
+            if (actors == IntPtr.Zero) return;
+            IntPtr leader = Battle.ActorAt(actors, 0);
+            if (Battle.BlockOf(leader) != 0) return;
+            int now = Environment.TickCount, mode = Marshal.ReadByte(leader, Actor.Control), opened = managerOpened;
+            if (now - leaderChecked > ToggleWindow) leaderSeen = -1;   // another battle, or the menu was open: start over
+            leaderChecked = now;
+            if (mode != leaderSeen) { leaderBefore = leaderSeen; leaderSeen = mode; leaderChanged = now; }
+            if (opened == 0) return;
+            managerOpened = 0;
+            int before = opened - leaderChanged;   // the change came this long before the manager opened
+            if (now - opened > ToggleWindow || before < 0 || before > ToggleWindow || leaderBefore < 0 || leaderBefore > 2 || mode > 2 || route.LeaderAuto) return;
+            Marshal.WriteByte(leader, Actor.Control, (byte)leaderBefore);
+            leaderSeen = leaderBefore;
+            leaderChanged = now - 2 * ToggleWindow;
+        }
+
+        // Command blocks the hook fills: 1-3, and Six Person's 4-5 (players 5-6, or character choice). Only when Six Person has moved the blocks into its own six-block memory: in the game's own memory the four blocks
         // are followed by the battle's heap pointers (0x12CFBE0...), which the battle frees when it ends - clearing
         // "blocks 4-5" there (the paused branch) cut those pointers and the game aborted at the victory pose.
-        static int Blocks()
+        // Blocks 4-5 count only once a party member uses them: proof that they are there.
+        static int blocks = 4;
+        static readonly bool[] members = new bool[6];
+
+        static int Blocks() { return blocks; }
+
+        static void CountBlocks()   // once per battle frame
         {
-            if (CharacterChoice.Routed && Battle.SixBlocks()) return 6;
-            return 4;
+            blocks = 4;
+            if (!CharacterChoice.SixPerson || !Battle.SixBlocks()) return;
+            Array.Clear(members, 0, members.Length);
+            Battle.MarkMembers(members);
+            if (members[5]) blocks = 6; else if (members[4]) blocks = 5;
+        }
+
+        // Six Person switches itself off on a game version it doesn't know, with nothing on screen to say so.
+        static bool sixNoted;
+
+        static void NoteSixPerson()
+        {
+            sixNoted = true;
+            Plugin.Log.LogMessage(Battle.SixBlocks() ? "Six Person Battle Expansion is active: players 5 and 6 can play." :
+                "Six Person Battle Expansion is installed but not active in this battle, so players 5 and 6 can't play. Its version " +
+                "probably doesn't support this game version: look for an update.");
         }
 
         // The input player whose commands go into command block b: b itself, or another with character choice.
         static int InputOf(int b)
         {
-            return CharacterChoice.InputOfBlock(b);
+            return route.InputOf(b);
+        }
+
+        // Somebody else plays a member now (character choice), or with another controller: its held buttons and combo history
+        // start clean. The leader's block has just been filled by the game: that one frame of input is dropped.
+        static readonly long[] playedBy = { -1, -1, -1, -1, -1, -1 };
+
+        static void ChangedHands()
+        {
+            for (int b = 0; b < Blocks(); b++)
+            {
+                int p = InputOf(b);
+                long who = (route.Person[b] + 1) * 8 + p + 1 + ((long)(p >= 0 ? route.Devices[p] : 0) << 8);
+                if (who == playedBy[b]) continue;
+                playedBy[b] = who;
+                Native.Clear(Battle.CmdBlock(b), Rva.CmdSize);
+                if (p > 0) { Native.Clear(pads[p], Rva.PadSize); Native.Clear(states[p], Rva.CmdSize); }
+            }
         }
 
         // The command block played with the keyboard (Water's Edition's F6 Overlimit), -1 if none.
         static int KeyboardBlock()
         {
-            int kb = Players.KeyboardInput;
+            int kb = route.Keyboard;
             if (kb < 0) return -1;
             for (int b = 0; b < Blocks(); b++) if (InputOf(b) == kb) return b;
             return -1;
@@ -163,32 +234,28 @@ namespace EterniaCoop
             BuildPad(obj, p);
             Native.Copy(pad, savedPad, Rva.PadSize);
             Native.Copy(cmd0, savedCmd, Rva.CmdSize);
-            Native.Copy(pads[p], pad, Rva.PadSize);
-            Native.Copy(states[p], cmd0, Rva.CmdSize);
-            WaterInput.SetHeld(block, pads[p]);
-            // The input object's slices point at player p while the command builder runs too: code in it that reads
-            // the raw input (Water's Edition's added controls, e.g. Overlimit on L3) then reads this player's.
-            IntPtr remap = Marshal.ReadIntPtr(obj, 0x18), buttons = Marshal.ReadIntPtr(obj, 0x30), sticks = Marshal.ReadIntPtr(obj, 0x48);
-            if (SlicesDuringBuilder) PointAt(obj, p, remap, buttons, sticks);
-            try { original(pads[p]); }   // reads held/pressed via the pointer, the rest via the global pad
+            try
+            {
+                Native.Copy(pads[p], pad, Rva.PadSize);
+                Native.Copy(states[p], cmd0, Rva.CmdSize);
+                WaterInput.SetHeld(block, pads[p]);
+                original(pads[p]);   // reads held/pressed via the pointer, the rest via the global pad
+                Native.Copy(cmd0, states[p], Rva.CmdSize);
+                Native.Copy(cmd0, Battle.CmdBlock(block), Rva.CmdSize);
+            }
             finally
             {
-                Marshal.WriteIntPtr(obj, 0x18, remap);
-                Marshal.WriteIntPtr(obj, 0x30, buttons);
-                Marshal.WriteIntPtr(obj, 0x48, sticks);
+                Native.Copy(savedCmd, cmd0, Rva.CmdSize);
+                Native.Copy(savedPad, pad, Rva.PadSize);
             }
-            Native.Copy(cmd0, states[p], Rva.CmdSize);
-            Native.Copy(cmd0, Battle.CmdBlock(block), Rva.CmdSize);
-            Native.Copy(savedCmd, cmd0, Rva.CmdSize);
-            Native.Copy(savedPad, pad, Rva.PadSize);
 #if COOP_DEBUG
             ResearchTools.OnBattleSlot(p, pads[p], states[p]);
 #endif
         }
 
-        // ---- target switching for players 2-4 ----
+        // ---- target switching for players 2-6 ----
         // The battle's target selection calls FUN_113EA0(actor) (Sites "TargetSwitchCall"), which reads left/right
-        // from the one PSP pad - player 1's. That call goes through a small stub: while a player 2-4 is choosing a
+        // from the one PSP pad - player 1's. That call goes through a small stub: while a player 2-6 is choosing a
         // target (SetTargetPad), it swaps their pad into the PSP pad for the call and puts player 1's back after.
         static IntPtr targetStub, targetOn, targetSrc;
 
@@ -202,10 +269,10 @@ namespace EterniaCoop
         static void InstallTargetSwitch()
         {
             int site = Sites.Rva("TargetSwitchCall", 0);
-            if (Marshal.ReadByte(Native.At(site)) != 0xE8) { Plugin.Log.LogError("Target switching for players 2-4: unexpected code"); return; }
+            if (Marshal.ReadByte(Native.At(site)) != 0xE8) { Plugin.Log.LogError("Target switching for the other players: unexpected code"); return; }
             long fn = Native.Base + site + 5 + Marshal.ReadInt32(Native.At(site + 1));   // FUN_113EA0
             IntPtr region = Native.AllocNear(0x2000);
-            if (region == IntPtr.Zero) { Plugin.Log.LogError("Target switching for players 2-4: no memory near the game module"); return; }
+            if (region == IntPtr.Zero) { Plugin.Log.LogError("Target switching for the other players: no memory near the game module"); return; }
             long S = region.ToInt64(), padAbs = Native.Base + Rva.Pad;
             // The stub's data sits on its own page, away from the code: it is written every frame.
             targetOn = new IntPtr(S + 0x1000);
@@ -249,8 +316,7 @@ namespace EterniaCoop
             var call = new byte[5];
             call[0] = 0xE8;
             BitConverter.GetBytes((int)(S - (Native.Base + site + 5))).CopyTo(call, 1);
-            Native.Write(site, call);
-            targetStub = region;
+            if (Native.Write(site, call)) targetStub = region;
         }
 
         // Party slots whose actor is player-controlled this frame. With LiveModeSync, slots 2-4 also follow the
@@ -274,7 +340,7 @@ namespace EterniaCoop
                 if (Settings.LiveModeSync.Value && ctrl <= 2)
                 {
                     byte menu = Marshal.ReadByte(Native.At(Rva.SlotModes + slot));
-                    byte want = Players.HasDevice[slot] && menu <= 2 ? menu : (byte)0;
+                    byte want = route.Has[slot] && menu <= 2 ? menu : (byte)0;
                     if (want != ctrl)
                     {
                         Marshal.WriteByte(a, Actor.Control, want);
@@ -289,7 +355,8 @@ namespace EterniaCoop
         // Character choice: a member plays as human exactly when a person picked it and their input player has a
         // device (their mode in the menu if it isn't Auto, else Semi-Auto); every other member plays on Auto. Six
         // Person's members 5-6 are put back to Auto once nobody plays them. Returns false when the choice isn't routing
-        // this battle (the normal rules apply).
+        // this battle (the normal rules apply) - except for members 5-6, which have no mode in the game's menus: without
+        // the choice, players 5 and 6 play them the same way (Semi-Auto while their controller is there).
         static readonly bool[] forced = new bool[6];
         static volatile int leaderMode = -1;   // the leader's mode before character choice put it on Auto
         static float leaderSince = -1;
@@ -314,30 +381,31 @@ namespace EterniaCoop
         static bool ChosenSlot(IntPtr a)
         {
             int block = Battle.BlockOf(a);
-            if (!CharacterChoice.Routed)
+            if (!route.Routed)
             {
-                if (block >= 4 && forced[block]) { Marshal.WriteByte(a, Actor.Control, 0); forced[block] = false; }
                 if (block == 0 && leaderMode >= 0) { Marshal.WriteByte(a, Actor.Control, (byte)leaderMode); leaderMode = -1; }
-                return false;
+                if (block < 4) return false;
             }
+            if (block >= Blocks()) return true;
             if (block == 0)
             {
                 // Nobody connected plays the leader: Auto until someone does (then its own mode back).
                 byte now = Marshal.ReadByte(a, Actor.Control);
-                if (CharacterChoice.LeaderAuto && now != 0 && now <= 2) { leaderMode = now; Marshal.WriteByte(a, Actor.Control, 0); }
-                else if (!CharacterChoice.LeaderAuto && leaderMode >= 0) { Marshal.WriteByte(a, Actor.Control, (byte)leaderMode); leaderMode = -1; }
+                if (route.LeaderAuto && now != 0 && now <= 2) { leaderMode = now; Marshal.WriteByte(a, Actor.Control, 0); }
+                else if (!route.LeaderAuto && leaderMode >= 0) { Marshal.WriteByte(a, Actor.Control, (byte)leaderMode); leaderMode = -1; }
                 return true;
             }
             if (block < 1) return true;
             byte ctrl = Marshal.ReadByte(a, Actor.Control);
             if (ctrl > 2) return true;
-            int p = CharacterChoice.InputOfBlock(block);
+            int p = InputOf(block);
             byte want = 0;
-            if (p > 0 && Players.HasDevice[p])
+            if (p > 0 && route.Has[p])
             {
                 byte menu = block < 4 ? Marshal.ReadByte(Native.At(Rva.SlotModes + block)) : (byte)0;
                 want = menu >= 1 && menu <= 2 ? menu : (byte)1;
             }
+            if (want == 0 && !route.Routed && !forced[block]) return true;   // nobody plays 5-6 and we never took it over
             if (want != ctrl)
             {
                 Marshal.WriteByte(a, Actor.Control, want);
@@ -357,10 +425,6 @@ namespace EterniaCoop
         }
 
         // FUN_19DBC0 reads player 1's slice of the input object; point the three slice starts at player p for the call.
-        // Debug experiment (Water's Edition Overlimit for players 2-4): keep the input slices on player p while the
-        // command builder runs. Off by default until it's known not to cause the abort seen with it on.
-        public static volatile bool SlicesDuringBuilder;
-
         static void PointAt(IntPtr obj, int p, IntPtr remap, IntPtr buttons, IntPtr sticks)
         {
             Marshal.WriteIntPtr(obj, 0x18, new IntPtr(remap.ToInt64() + p * 0x1C * 24));
@@ -368,11 +432,11 @@ namespace EterniaCoop
             Marshal.WriteIntPtr(obj, 0x48, new IntPtr(sticks.ToInt64() + p * 2 * 20));
         }
 
-        // ---- button -> action mapping for players 2-4 ----
+        // ---- button -> action mapping for players 2-6 ----
         // The pad builder takes L2/R2/L3 (0x40000/0x80000/0x100000) from the player's action entries in the remap
         // table, which FUN_57AA0's second half fills from the physical buttons - for player 1 only, since the helper is
         // kept to player 1 (its first half's global latches spin the camera; running just the second half for others
-        // spun it too). So players 2-4 had no L2/R2/L3 in battle (Water's Edition's Overlimit, Artesphere pages). While
+        // spun it too). So the other players had no L2/R2/L3 in battle (Water's Edition's Overlimit, Artesphere pages). While
         // their pad is built, MapButtons fills their action entries the same way and the slice is put back after.
         // The mapping list (pointers to {int action; vector<int> buttons}) is found from the helper's code:
         // "imul r15d, r12d, 0xAE ; lea rbx, [list] ; lea r9, [list end]".
@@ -397,7 +461,7 @@ namespace EterniaCoop
                     remapSaved = Native.Alloc(RemapSlice);
                     return;
                 }
-                Plugin.Log.LogInfo("Button mapping list not found: players 2-4 have no L2/R2/L3 in battle.");
+                Plugin.Log.LogInfo("Button mapping list not found: players 2-6 have no L2/R2/L3 in battle.");
             }
             catch (Exception e) { Plugin.Log.LogWarning("Button mapping: " + e.Message); }
         }
@@ -430,11 +494,20 @@ namespace EterniaCoop
         static void BuildPad(IntPtr obj, int p)
         {
             IntPtr remap = Marshal.ReadIntPtr(obj, 0x18), buttons = Marshal.ReadIntPtr(obj, 0x30), sticks = Marshal.ReadIntPtr(obj, 0x48);
-            PointAt(obj, p, remap, buttons, sticks);
-            IntPtr mine = Marshal.ReadIntPtr(obj, 0x18);
-            bool mapped = mapFirst != 0 && remapSaved != IntPtr.Zero;
-            if (mapped) { Native.Copy(mine, remapSaved, RemapSlice); MapButtons(mine, Marshal.ReadIntPtr(obj, 0x30)); }
-            try { buildPad(pads[p], 1, 0); }
+            bool mapped = false;
+            IntPtr mine = IntPtr.Zero;
+            try
+            {
+                PointAt(obj, p, remap, buttons, sticks);
+                mine = Marshal.ReadIntPtr(obj, 0x18);
+                if (mapFirst != 0 && remapSaved != IntPtr.Zero)
+                {
+                    Native.Copy(mine, remapSaved, RemapSlice);
+                    mapped = true;
+                    MapButtons(mine, Marshal.ReadIntPtr(obj, 0x30));
+                }
+                buildPad(pads[p], 1, 0);
+            }
             finally
             {
                 if (mapped) Native.Copy(remapSaved, mine, RemapSlice);

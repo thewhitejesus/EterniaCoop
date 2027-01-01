@@ -1,11 +1,11 @@
 // Water's Edition (a GameNative.dll patch) adds battle controls of its own: Overlimit on L3 (or F6 on the keyboard)
 // and the Artesphere's arte pages on L2/R2. Each of its checks first asks whether the character is player 1's
-// (`cmp byte [actor+0x56], 0` - command block 0) and then reads the one PSP pad, player 1's - so players 2-4 had neither
+// (`cmp byte [actor+0x56], 0` - command block 0) and then reads the one PSP pad, player 1's - so players 2-6 had neither
 // (reported by zackFlame2, Water's Edition 0.14.180). These checks run in the characters' own battle code, after the
 // command builder, where the PSP pad is player 1's again.
 //
 // The fix keeps Water's code and only changes what it reads: each check jumps to a small stub that, for command block 0,
-// reads the PSP pad as before, and for a block a player 2-4 is playing this frame, that player's held buttons (filled by
+// reads the PSP pad as before, and for a block a player 2-6 is playing this frame, that player's held buttons (filled by
 // CoopBattleInput from the pad it builds for them); other blocks (AI) are skipped, as Water skips them. The stub leaves
 // the buttons in a scratch word, and Water's pad reads after the check are pointed at it. F6 (Water reads it with
 // GetAsyncKeyState into a byte) counts for the character whose player has the keyboard.
@@ -217,7 +217,7 @@ namespace EterniaCoop
                 if (sites.Count == 0) return;
 
                 IntPtr region = Native.AllocNear(0x2000);
-                if (region == IntPtr.Zero) { Plugin.Log.LogError("Water's Edition controls for players 2-4: no memory near the game module"); return; }
+                if (region == IntPtr.Zero) { Plugin.Log.LogError("Water's Edition controls for players 2-6: no memory near the game module"); return; }
                 long S = region.ToInt64(), D = S + 0x1000;   // data on its own page: written every frame
                 long heldA = D, activeA = D + 0x20, kbA = D + 0x28, curHeld = D + 0x30, curKey = D + 0x34;
                 long pad = Native.Base + Rva.Pad;
@@ -287,9 +287,9 @@ namespace EterniaCoop
                     Native.Write(s.At, jump);
                     names.Add(s.Name);
                 }
-                Plugin.Log.LogMessage("Water's Edition controls for players 2-4: " + string.Join(", ", names.ToArray()) + ".");
+                Plugin.Log.LogMessage("Water's Edition controls for players 2-6: " + string.Join(", ", names.ToArray()) + ".");
             }
-            catch (Exception e) { Plugin.Log.LogError("Water's Edition controls for players 2-4: " + e.Message); }
+            catch (Exception e) { Plugin.Log.LogError("Water's Edition controls for players 2-6: " + e.Message); }
         }
 
         // Points the RIP-relative disp32 at `rva` (reading `from`) at `to`. The instruction's end is where `from` is reached from.

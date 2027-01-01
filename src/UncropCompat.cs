@@ -88,12 +88,15 @@ namespace EterniaCoop
                 // Only while the battle is paused: menus open from the paused battle menu. A big spell's full-screen wash
                 // also makes whole-screen layers; taken for a menu, that frame went to Uncrop's own verdict, which zoomed
                 // out isn't "scene", and the wash was drawn across the whole 16:9 screen - grey or green side bars.
-                menuPanel = battleView && Native.Base != 0 && Battle.Actors() != IntPtr.Zero &&
-                    System.Runtime.InteropServices.Marshal.ReadInt16(Native.At(Rva.ZoomNow)) > BattleGround.ZoomGameMax && MenuPanel();
+                menuPanel = false;
+                if (!battleView || !Features.Camera || Battle.Actors() == IntPtr.Zero ||
+                    System.Runtime.InteropServices.Marshal.ReadInt16(Native.At(Rva.ZoomNow)) <= BattleGround.ZoomGameMax) return;
+                // Checked first: looking for a window reads every vertex of the frame.
+                bool paused = (System.Runtime.InteropServices.Marshal.ReadByte(Native.At(Rva.BattleFlags)) & 1) != 0;
 #if COOP_DEBUG
-                if (menuPanel && (System.Runtime.InteropServices.Marshal.ReadByte(Native.At(Rva.BattleFlags)) & 1) == 0) washFrames++;
+                if (!paused) { if (MenuPanel()) washFrames++; return; }
 #endif
-                if (menuPanel && (System.Runtime.InteropServices.Marshal.ReadByte(Native.At(Rva.BattleFlags)) & 1) == 0) menuPanel = false;
+                menuPanel = paused && MenuPanel();
             }
             catch { menuPanel = false; }
         }
@@ -113,7 +116,7 @@ namespace EterniaCoop
                 if (frames != lastFrames) { lastFrames = frames; lastFrameSeen = now; }
                 // (The battle menu's own icon row needs the scene kept - characters, the ground past the picture. A submenu
                 // opened zoomed out is drawn as scene for about a second, until its battle frames stop.)
-                if (!battleView || Native.Base == 0 || Battle.Actors() == IntPtr.Zero || now - lastFrameSeen > 0.25f ||
+                if (!battleView || !Features.Camera || Battle.Actors() == IntPtr.Zero || now - lastFrameSeen > 0.25f ||
                     System.Runtime.InteropServices.Marshal.ReadInt16(Native.At(Rva.ZoomNow)) <= BattleGround.ZoomGameMax) return;
                 if (menuPanel) return;
                 sceneFrame.SetValue(null, true);

@@ -77,7 +77,7 @@ SITES = [
     ("DrawQuad",       "Ground", 0x11EF30, "func"),
     ("FillRect",       "Ground", 0x1217B0, "func"),
     ("FillY",          "Ground", 0xDACF9, "data", 0x11CF622, 0),
-    ("ZoomNow",        "Ground", 0xD7831, "data", 0x12CFA5C, 0),
+    ("ZoomNow",        "Camera", 0xD7831, "data", 0x12CFA5C, 0),
     ("DrawStateA",     "Ground", 0x11E42F, "data", 0x5952D0, 0),
     ("DrawStateB",     "Ground", 0x11E165, "data", 0x8669D0, 0),
     # Rumble

@@ -126,6 +126,9 @@ namespace EterniaCoop
 
             // Guests from Phantasia (native mod) toggles its guest with L3+R3, repeatedly while held, so both would fire.
             shortcutTakenBy = Native.ModuleLoaded("ToE_Guest.dll") ? "Guests from Phantasia" : null;
+#if COOP_DEBUG
+            if (TestDriver.On) shortcutTakenBy = null;   // tests use everyone's default, L3 + R3
+#endif
             bool shortcutMoved = false;
             switch (Settings.ManagerControllerShortcut.Value.Replace(" ", "").ToUpperInvariant())
             {
@@ -263,6 +266,7 @@ namespace EterniaCoop
             if (Open)
             {
                 openedAt = Time.unscaledTime;
+                if (opener != null && combo == Combo.L3R3 && Players.DrivesLeader(opener)) CoopBattleInput.OpenedWithLeadersR3();
                 var devices = Players.Devices();
                 selected = 0;
                 for (int i = 0; i < devices.Count; i++)
@@ -290,12 +294,12 @@ namespace EterniaCoop
                 p.leftStick.ReadValue().sqrMagnitude > 0.25f || p.rightStick.ReadValue().sqrMagnitude > 0.25f;
         }
 
-        // Choices in order: Off, Player 1-4 (wrapping).
+        // Choices in order: Off, then each player (wrapping).
         static void Move(List<InputDevice> devices, int[] players, int index, int step)
         {
             if (index >= devices.Count) { MoveExtra(index - devices.Count, step); return; }
             int from = players[index];
-            int to = (from + 1 + step + 5) % 5 - 1;
+            int choices = ManagerView.Pills, to = (from + 1 + step + choices) % choices - 1;
             // Player 1 must keep a device: with none it would listen to every device and nobody could use the menus.
             if (from == 0)
             {
@@ -314,8 +318,7 @@ namespace EterniaCoop
 
         static int ExtraRows()
         {
-            int n = 1;
-            n++;
+            int n = 2;   // Field control, Choose characters
             characterSlots.Clear();
             if (CharacterChoice.On)
             {
@@ -327,13 +330,13 @@ namespace EterniaCoop
             return n;
         }
 
-        static readonly string[] OffOn = { "Off", "On", null, null, null };
+        static readonly string[] OffOn = { "Off", "On" };
 
         // Setting row k (0 = Field control) as the window shows it.
         static ManagerView.Row ExtraRow(int k, bool selectedRow)
         {
             var row = new ManagerView.Row { Selected = selectedRow, NoOff = true, Labels = null };
-            if (k == 0) { row.Name = "Field control"; row.Player = Mathf.Clamp(Settings.FieldControl.Value, 0, 3); return row; }
+            if (k == 0) { row.Name = "Field control"; row.Player = Players.FieldChoice(); return row; }
             if (k == 1) { row.Name = "Choose characters"; row.Labels = OffOn; row.Player = CharacterChoice.On ? 0 : -1; return row; }
             int slot = characterSlots[k - 2];
             row.Name = "  " + CharacterChoice.Name(partyIds[slot], slot) + (slot == 0 ? " (leader)" : "");
@@ -343,9 +346,10 @@ namespace EterniaCoop
 
         static void MoveExtra(int k, int step)
         {
+            int n = Players.Usable;
             if (k == 0)
             {
-                int field = (Mathf.Clamp(Settings.FieldControl.Value, 0, 3) + step + 4) % 4;
+                int field = (Players.FieldChoice() + step + n) % n;
                 Settings.FieldControl.Value = field;
                 Say("Player " + (field + 1) + " controls the field and menus outside battle.");
                 return;
@@ -360,8 +364,14 @@ namespace EterniaCoop
             {
                 int slot = characterSlots[k - 2];
                 int now = CharacterChoice.PersonOfSeat(slot);
-                int player = now < 0 ? (step > 0 ? 0 : 3) : (now + step + 4) % 4;
-                CharacterChoice.SetSeatPerson(slot, player);
+                int player = now < 0 ? (step > 0 ? 0 : n - 1) : (now + step + n) % n, tries = 0;
+                // Players who can't take this member right now are passed over.
+                while (tries < n && (player == now || !CharacterChoice.SetSeatPerson(slot, player))) { player = (player + step + n) % n; tries++; }
+                if (tries >= n)
+                {
+                    Say("Nobody else can play " + CharacterChoice.Name(partyIds[slot], slot) + " right now: somebody has to play the leader.");
+                    return;
+                }
                 Say("Player " + (player + 1) + " plays " + CharacterChoice.Name(partyIds[slot], slot) + " in battle.");
             }
             if (CharacterChoice.On && !CharacterChoice.LeaderReady())
@@ -500,7 +510,9 @@ namespace EterniaCoop
             var players = Players.PlayerOf(devices, Settings.KeyboardPlayer.Value);
             string note = ConflictNote();
             int rows = devices.Count + ExtraRows();   // the devices, then the setting rows
-            float w = u * 46, rowH = u * 2.6f, h = u * 15.5f + rowH * rows + (note == "" ? 0 : u * 1.4f);
+            int pills = ManagerView.Pills;
+            float pillW = u * 3.4f, gap = u * 0.35f;
+            float w = u * 46 + System.Math.Max(0, pills - 5) * (pillW + gap), rowH = u * 2.6f, h = u * 15.5f + rowH * rows + (note == "" ? 0 : u * 1.4f);
             var box = new Rect((Screen.width - w) / 2, (Screen.height - h) / 2, w, h);
 
             // Dim the game behind, then the window: gradient, gold frame with a fine inner line, as the game's menus.
@@ -512,8 +524,8 @@ namespace EterniaCoop
             Text(new Rect(box.x, box.y + u * 0.9f, w, u * 2.6f), "Controllers", title, Gold, Mathf.Max(1, u * 0.12f));
             Fill(new Rect(box.x + w * 0.2f, box.y + u * 3.6f, w * 0.6f, 1), GoldDim);
 
-            float y = box.y + u * 4.6f, pillW = u * 3.4f, gap = u * 0.35f;
-            float pillsX = box.xMax - u * 1.5f - 5 * pillW - 4 * gap;
+            float y = box.y + u * 4.6f;
+            float pillsX = box.xMax - u * 1.5f - pills * pillW - (pills - 1) * gap;
             for (int i = 0; i < rows; i++)
             {
                 bool field = i >= devices.Count;
@@ -529,8 +541,8 @@ namespace EterniaCoop
                 int player = field ? extraRow.Player : players[i];
                 Text(new Rect(r.x + u * 2f, r.y, pillsX - r.x - u * 2.5f, r.height), name, rowText, sel ? Color.white : new Color(0.85f, 0.88f, 0.95f), 1);
 
-                // Off, P1..P4: the chosen one lit in that player's colour. (Setting rows: their own choices.)
-                for (int k = 0; k < 5; k++)
+                // Off, P1..P6: the chosen one lit in that player's colour. (Setting rows: their own choices.)
+                for (int k = 0; k < pills; k++)
                 {
                     int p = k - 1;
                     string label = ManagerView.PillLabel(extraRow.Name != null ? extraRow : new ManagerView.Row(), k);

@@ -17,15 +17,20 @@ namespace EterniaCoop
         public struct Row
         {
             public string Name;
-            public int Player;     // -1 Off, 0-3
+            public int Player;     // -1 Off, 0-5
             public bool Selected, Active, NoOff;   // NoOff: a setting row (Field control) without the Off choice
-            public string[] Labels;   // optional: the five choices' text (Off, P1-P4 otherwise); null hides a choice
+            public string[] Labels;   // optional: the choices' text (Off, P1-P6 otherwise); null hides a choice
         }
 
-        // Text of choice k (0 = Off, 1-4 = P1-P4) on a row, or null when the row doesn't offer it.
+        // Choices a row can show: Off and up to six players. Only those that can play now are offered.
+        public const int MaxPills = Players.Max + 1;
+        public static int Pills { get { return Players.Usable + 1; } }
+
+        // Text of choice k (0 = Off, 1-6 = P1-P6) on a row, or null when the row doesn't offer it.
         public static string PillLabel(Row row, int k)
         {
-            if (row.Labels != null) return row.Labels[k];
+            if (row.Labels != null) return k < row.Labels.Length ? row.Labels[k] : null;
+            if (k >= Pills) return null;
             return k == 0 ? (row.NoOff ? null : "Off") : "P" + k;
         }
 
@@ -40,7 +45,8 @@ namespace EterniaCoop
         public static readonly Color ArrowBlue = new Color(0.30f, 0.36f, 0.95f), ArrowViolet = new Color(0.55f, 0.30f, 0.90f);
         public static readonly Color Gold = Yellow, GoldDim = SilverDim;                        // for the IMGUI fallback
         public static readonly Color[] PlayerColors =
-            { new Color(0.95f, 0.38f, 0.38f), new Color(0.42f, 0.62f, 1f), new Color(0.42f, 0.86f, 0.48f), new Color(1f, 0.84f, 0.32f) };
+            { new Color(0.95f, 0.38f, 0.38f), new Color(0.42f, 0.62f, 1f), new Color(0.42f, 0.86f, 0.48f), new Color(1f, 0.84f, 0.32f),
+              new Color(0.36f, 0.88f, 0.92f), new Color(1f, 0.60f, 0.28f) };
 
         public static bool Available
         {
@@ -285,8 +291,8 @@ namespace EterniaCoop
             public Image Activity;
             public Image[] Cursor;
             public TextMeshProUGUI Name;
-            public Box[] Pills = new Box[5];
-            public TextMeshProUGUI[] PillText = new TextMeshProUGUI[5];
+            public Box[] Pills = new Box[MaxPills];
+            public TextMeshProUGUI[] PillText = new TextMeshProUGUI[MaxPills];
         }
         static readonly List<RowView> rows = new List<RowView>();
 
@@ -364,7 +370,7 @@ namespace EterniaCoop
                 r.Activity = Img(r.Rt, smallFill);
                 r.Cursor = Arrows(r.Rt, 2);
                 r.Name = Label(r.Rt, border, 32, TextAlignmentOptions.Left, 0);
-                for (int k = 0; k < 5; k++)
+                for (int k = 0; k < MaxPills; k++)
                 {
                     r.Pills[k] = new Box(r.Rt, false);
                     r.PillText[k] = Label(r.Pills[k].Rt, border, 25, TextAlignmentOptions.Center, 0);
@@ -394,10 +400,14 @@ namespace EterniaCoop
             if (!Available) return;
             if (!root.activeSelf) root.SetActive(true);
 
-            const float W = 1060, RowH = 54, Pad = 34;
+            const float RowH = 54, Pad = 34, pillW = 66, gap = 8;
+            int pills = Pills;
+            float W = 1060 + System.Math.Max(0, pills - 5) * (pillW + gap);
             float h = 108 + RowH * list.Count + 30 + 48 + 26 + (noteText == "" ? 0 : 26) + 54;
             Place(panel, 0, 0, W, h);
             panel.anchoredPosition = Vector2.zero;
+            float fit = Mathf.Min(1f, 1040f / h);   // many devices and members: the whole window shrinks to fit the screen
+            panel.localScale = new Vector3(fit, fit, 1);
             Place(window, 0, 0, W, h);
             Place(back.rectTransform, 0, 0, W, h);
             Place(windowGlow.rectTransform, 0, 0, W, 90);
@@ -422,7 +432,7 @@ namespace EterniaCoop
             Text(title, tx + arrowsW + 12, 22, titleW + 10, 60, "Controllers", Color.white);
             Place(rule1.rectTransform, W * 0.12f, 88, W * 0.76f, 2); rule1.color = new Color(Silver.r, Silver.g, Silver.b, 0.55f);
 
-            float y = 108, pillW = 66, gap = 8, rw = W - 2 * Pad, pillsX = rw - 5 * pillW - 4 * gap - 6;
+            float y = 108, rw = W - 2 * Pad, pillsX = rw - pills * pillW - (pills - 1) * gap - 6;
             for (int i = 0; i < rows.Count || i < list.Count; i++)
             {
                 if (i >= list.Count) { GetRow(i).Rt.gameObject.SetActive(false); continue; }
@@ -443,7 +453,7 @@ namespace EterniaCoop
                 Text(r.Name, 52, 0, pillsX - 64, rh, row.Name,
                     row.Selected ? Yellow : row.NoOff ? new Color(0.62f, 0.78f, 1f) : new Color(0.92f, 0.94f, 1f));
 
-                for (int k = 0; k < 5; k++)
+                for (int k = 0; k < MaxPills; k++)
                 {
                     int p = k - 1;
                     string label = PillLabel(row, k);

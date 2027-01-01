@@ -25,8 +25,8 @@ namespace EterniaCoop
             "CmdBlocks", "ActorArray",
         };
 
-        static readonly string[] CameraSites = { "CamTargetX", "CamZoom", "CamScroll", "CamScrollNow", "CamMode", "BattleFlags", "CmdBlocks", "ActorArray" };
-        static readonly string[] GroundSites = { "DrawBg", "DrawQuad", "FillRect", "FillY", "ZoomNow", "DrawStateA", "DrawStateB" };
+        static readonly string[] CameraSites = { "CamTargetX", "CamZoom", "CamScroll", "CamScrollNow", "CamMode", "ZoomNow", "BattleFlags", "CmdBlocks", "ActorArray" };
+        static readonly string[] GroundSites = { "DrawBg", "DrawQuad", "FillRect", "FillY", "DrawStateA", "DrawStateB" };
 
         public static bool Core, KeepModes, MenuTab, CoopBattle, Rumble, Camera, Ground;
         static bool checkedOnce;

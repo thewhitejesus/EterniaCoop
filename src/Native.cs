@@ -131,15 +131,21 @@ namespace EterniaCoop
         // Writes bytes into code or data, lifting page protection for the write. The instruction cache is flushed
         // afterwards: x86 processors don't need it, but translators that run the game on other processors (Android,
         // ARM) keep their own copy of the code and only learn of the change this way.
-        public static void Write(int rva, byte[] bytes)
+        // True when the bytes are really there afterwards.
+        public static bool Write(int rva, byte[] bytes)
         {
             IntPtr p = At(rva);
             var size = new UIntPtr((uint)bytes.Length);
             uint old;
-            VirtualProtect(p, size, PAGE_EXECUTE_READWRITE, out old);
+            if (!VirtualProtect(p, size, PAGE_EXECUTE_READWRITE, out old))
+            {
+                Plugin.Log.LogError(string.Format("GameNative+0x{0:X} can't be written", rva));
+                return false;
+            }
             Marshal.Copy(bytes, 0, p, bytes.Length);
             VirtualProtect(p, size, old, out old);
             FlushInstructionCache(GetCurrentProcess(), p, size);
+            return Matches(rva, bytes);
         }
 
         // Replaces `from` with `to` only if the bytes at rva are exactly `from`; logs and skips otherwise.
@@ -150,8 +156,7 @@ namespace EterniaCoop
                 Plugin.Log.LogError(string.Format("Unexpected code at GameNative+0x{0:X}, left unpatched", rva));
                 return false;
             }
-            Write(rva, to);
-            return true;
+            return Write(rva, to);
         }
 
         [DllImport("kernel32")]

@@ -109,7 +109,7 @@ namespace EterniaCoop
                 __state = true;   // Six Person checks it; Postfix remembers the answer
                 return true;
             }
-            if (__1 < 0 || (a & 7) != 0) return true;
+            if (__1 <= 0 || (a & 7) != 0) return true;
             if (clock.ElapsedMilliseconds - snapshotAt > 2000) Snapshot();
             var r = regions;
             int i = Array.BinarySearch(r.Start, a);
@@ -117,6 +117,7 @@ namespace EterniaCoop
             if (i < 0) return true;
             for (; i < r.Start.Length && r.Start[i] < end; i++)
                 if (!r.Ok[i] || (i + 1 < r.Start.Length && r.End[i] != r.Start[i + 1] && r.End[i] < end)) { __result = false; return false; }
+            if (r.End[i - 1] < end) return true;   // past what the snapshot covers: Six Person checks it itself
             __result = true;
             return false;
         }

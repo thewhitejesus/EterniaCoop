@@ -5,15 +5,16 @@
 **Download:** [latest release](https://github.com/thewhitejesus/EterniaCoop/releases/latest) ·
 [Nexus Mods](https://www.nexusmods.com/talesofeterniaremastered/mods/10)
 
-Local 2–4 player co-op for **Tales of Eternia Remastered** (Steam, PC). Like the PS1 original's multitap mode:
-player 1 controls the leader, and players 2–4 each control another party member in battle.
+Local 2–6 player co-op for **Tales of Eternia Remastered** (Steam, PC). Like the PS1 original's multitap mode:
+player 1 controls the leader, and players 2–4 each control another party member in battle. With Six Person Battle
+Expansion, players 5 and 6 join in as the 5th and 6th members.
 
 The remaster is based on the PSP version, which removed multiplayer. The battle engine still has the PS1's
 per-character input slots - this mod fills them again.
 
 ## Features
 
-- **Up to 4 players in battle.** Each controller drives its own party member.
+- **Up to 4 players in battle, 6 with Six Person Battle Expansion.** Each controller drives its own party member.
 - **Automatic controller assignment.** Plug in a controller and that player's character switches to Semi-Auto;
   unplug it and the character goes back to Auto (AI). Works mid-battle too.
 - **Semi-Auto / Auto tab for every party member** in the Skills menu (the game normally shows it only for the leader).
@@ -100,7 +101,7 @@ With **100% Drop and Steal Rate** installed (it opens its own menu with F1), the
 **Guests from Phantasia** installed (it toggles its guest with L3 + R3), the controller shortcut is **LB + RB + Back**.
 The game ignores input while it's open.
 
-- **Any controller:** D-pad or left stick up/down picks a row, left/right changes its player (Off, P1-P4; hold to
+- **Any controller:** D-pad or left stick up/down picks a row, left/right changes its player (Off, P1-P4, and P5-P6 with Six Person Battle Expansion; hold to
   repeat). **A** jumps to your own controller's row, **LB / RB** move your own controller, **Y** resets everything
   to automatic, **B** closes.
 - **Keyboard:** arrow keys (or W/A/S/D) the same, R resets to automatic, Esc or Enter closes.
@@ -143,12 +144,12 @@ Details in [bridge/README.md](bridge/README.md). Also available on its own (`Bep
 
 | Setting | Default | What it does |
 |---|---|---|
-| `ForcePlayerCount` | 4 | Number of players. 0 turns co-op off. |
+| `ForcePlayerCount` | 6 | Number of players (2-6). Players 5 and 6 need Six Person Battle Expansion. 0 turns co-op off. |
 | `AutoAssignControllers` | true | Assign controllers to players automatically (and enable the controller manager). |
 | `DeviceAssignments` | (empty) | Saved by the controller manager. Clear it to go back to fully automatic. |
 | `KeyboardPlayer` | 0 | Player who gets keyboard + mouse (0 = player 1). Set 1 to test alone: keyboard = player 2. -1 = off (e.g. for Parsec). |
 | `FieldControl` | 0 | Player (0-3) who controls the field and menus outside battle (0 = player 1). Also in the controller manager. |
-| `JoinMode` | 1 | Mode for a party slot when its player connects (1 = Semi-Auto). |
+| `JoinMode` | 1 | Mode for a party slot when its player connects (1 = Semi-Auto, 0 = Auto). |
 | `KeepSlotModesAfterBattle` | true | Don't reset players 2–4 to Auto after battles. |
 | `MenuModeTabForAll` | true | Semi-Auto/Auto tab in the Skills menu for everyone. |
 | `LiveModeSync` | true | Join / drop out mid-battle. |
@@ -172,7 +173,7 @@ Details in [bridge/README.md](bridge/README.md). Also available on its own (`Bep
   picks). Co-op is for battles.
   Any player can open the **battle menu** (Start, or Tab on the keyboard): while it's open only the player who opened
   it controls it (everyone, if the battle was paused with Start).
-- **Game version:** made for 2.1.0 (the 2 November 2026 patch); also runs on 2.0.0.
+- **Game version:** made for 2.1.0 (the 2 November 2026 patch); also runs on 2.0.0 and 2.2.0.
 - **Other mods:** tested together with 100% Drop and Steal Rate (works; the manager moves to F8) and Guests from
   Phantasia (works: the guest fights on AI in the empty slot; with a full party of 4 it replaces the 4th member,
   so with 4 players set `ReplaceFourth=0` in its `ToE_Guest.ini`). BepInEx 6 mods (**Uncropped Backgrounds,
@@ -183,7 +184,9 @@ Details in [bridge/README.md](bridge/README.md). Also available on its own (`Bep
 - **Water's Edition:** works. Its own battle camera hands over to the co-op camera while two or more play (its
   Camera setting switches to Co-op on its own). It takes the spot per-player rumble uses, so with it installed only
   player 1 feels rumble (the game's own). It also replaces `GameNative.dll`, so the corner label says the mod adapted.
-- **Six Person Battle Expansion:** works. Players 1-4 control party slots 1-4; slots 5 and 6 fight on AI.
+- **Six Person Battle Expansion:** works, with up to 6 players: players 5 and 6 control the 5th and 6th members (they
+  fight on AI while nobody plays them). It needs a version of that mod made for your game version. If Six Person 3.9
+  stops itself next to Artes and Character Renamer, set `EquipmentLvShift = 0` in `CharacterNames.cfg`.
   (Six Person Battle itself doesn't run together with Water's Edition: it only runs on the original `GameNative.dll`.)
 - **Analog Stick Fix, PS1 Style Arte Shortcuts, Artes and Character Renamer:** work, for every player.
 - **A yellow "Not loaded (BepInEx 6 mods)" line on the title screen?** Those mods are made for BepInEx 6, which this

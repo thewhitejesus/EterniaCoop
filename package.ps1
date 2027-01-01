@@ -73,6 +73,7 @@ New-Item -ItemType Directory -Force "$src\research\ghidra_scripts" | Out-Null
 Copy-Item "$PSScriptRoot\src" "$src\src" -Recurse
 Copy-Item "$PSScriptRoot\build.ps1","$PSScriptRoot\find-game.ps1","$PSScriptRoot\package.ps1","$PSScriptRoot\README.md","$PSScriptRoot\CREDITS.md","$PSScriptRoot\CHANGELOG.md","$PSScriptRoot\AGENTS.md","$PSScriptRoot\LICENSE" $src
 Copy-Item "$PSScriptRoot\research\*.py","$PSScriptRoot\research\*.ps1" "$src\research"
+Copy-Item "$PSScriptRoot\research\tests" "$src\research\tests" -Recurse
 Copy-Item "$PSScriptRoot\research\ghidra_scripts\*.java" "$src\research\ghidra_scripts"
 Copy-Item "$PSScriptRoot\release-assets" "$src\release-assets" -Recurse
 New-Item -ItemType Directory -Force "$src\bridge" | Out-Null

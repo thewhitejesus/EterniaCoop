@@ -3,7 +3,7 @@
 //   Numpad -/+   peek / poke GameNative addresses from [Research] PeekRvas / PokeList (PokeList re-read each press)
 //   Numpad 1     dump battle actors (control type, side, command block, block contents)
 //   Numpad / *   dump / copy the input object's per-player remap table
-//   Numpad 0     toggle blank input for players 2-4
+//   Numpad 0     toggle blank input for players 2-6
 //   F8           log marker     F9  dump input devices and players     F10  re-run controller assignment
 //   F11          call GameNative's DebugInfoFunctions_* exports (all stubs returning null in the release game)
 // F4 is the game's own key (toggles the leader's Auto mode), so it isn't used here.
@@ -64,7 +64,7 @@ namespace EterniaCoop
                 if (kb[Key.Numpad0].wasPressedThisFrame)
                 {
                     Players.ForceBlankExtraPlayers = !Players.ForceBlankExtraPlayers;
-                    Plugin.Log.LogMessage("Blank input for players 2-4: " + Players.ForceBlankExtraPlayers);
+                    Plugin.Log.LogMessage("Blank input for players 2-6: " + Players.ForceBlankExtraPlayers);
                 }
                 if (kb[Key.Numpad1].wasPressedThisFrame) DumpActors();
                 if (kb[Key.NumpadDivide].wasPressedThisFrame) RemapTable.Dump();
@@ -87,24 +87,26 @@ namespace EterniaCoop
                 if (sticks.Length > 0) Plugin.Log.LogInfo("Stick peaks:" + sticks);
                 string entries = DrainEntries();
                 if (entries.Length > 0) Plugin.Log.LogInfo("Input entries:" + entries);
-                if (battleRuns[1] + battleRuns[2] + battleRuns[3] > 0)
+                string runs = "";
+                for (int p = 1; p < Players.Max; p++)
+                    if (battleRuns[p] > 0) runs += string.Format("  P{0}={1} ({2:X8})", p + 1, battleRuns[p], cmdBits[p]);
+                if (runs.Length > 0)
                 {
-                    Plugin.Log.LogInfo(string.Format("Co-op battle: runs P2={0} P3={1} P4={2}  cmd bits P2={3:X8} P3={4:X8} P4={5:X8}",
-                        battleRuns[1], battleRuns[2], battleRuns[3], cmdBits[1], cmdBits[2], cmdBits[3]));
-                    Array.Clear(battleRuns, 0, 4); Array.Clear(cmdBits, 0, 4);
+                    Plugin.Log.LogInfo("Co-op battle: runs (command bits)" + runs);
+                    Array.Clear(battleRuns, 0, battleRuns.Length); Array.Clear(cmdBits, 0, cmdBits.Length);
                 }
             }
         }
 
         // ---- statistics fed by the input patches and the battle hook ----
-        static readonly int[] infoCalls = new int[5], stickCalls = new int[5];
-        static readonly int[] battleRuns = new int[4];
-        static readonly uint[] cmdBits = new uint[4];
-        static readonly float[] stickPeak = new float[16];   // [player * 4 + (left ? 0 : 2) + axis]
-        static readonly Dictionary<int, string>[] liveEntries = { new Dictionary<int, string>(), new Dictionary<int, string>(), new Dictionary<int, string>(), new Dictionary<int, string>() };
+        static readonly int[] infoCalls = new int[Players.Max + 1], stickCalls = new int[Players.Max + 1];
+        static readonly int[] battleRuns = new int[Players.Max];
+        static readonly uint[] cmdBits = new uint[Players.Max];
+        static readonly float[] stickPeak = new float[Players.Max * 4];   // [player * 4 + (left ? 0 : 2) + axis]
+        static readonly Dictionary<int, string>[] liveEntries = { new Dictionary<int, string>(), new Dictionary<int, string>(), new Dictionary<int, string>(), new Dictionary<int, string>(), new Dictionary<int, string>(), new Dictionary<int, string>() };
 
-        public static void CountInfo(int playerNo) { Interlocked.Increment(ref infoCalls[playerNo >= 0 && playerNo < 4 ? playerNo : 4]); }
-        public static void CountStick(int playerNo) { Interlocked.Increment(ref stickCalls[playerNo >= 0 && playerNo < 4 ? playerNo : 4]); }
+        public static void CountInfo(int playerNo) { Interlocked.Increment(ref infoCalls[playerNo >= 0 && playerNo < Players.Max ? playerNo : Players.Max]); }
+        public static void CountStick(int playerNo) { Interlocked.Increment(ref stickCalls[playerNo >= 0 && playerNo < Players.Max ? playerNo : Players.Max]); }
 
         public static void OnBattleSlot(int p, IntPtr pad, IntPtr state)
         {
@@ -114,7 +116,7 @@ namespace EterniaCoop
 
         public static void OnStickInfo(IntPtr outParam, bool left, int playerNo)
         {
-            if (playerNo < 0 || playerNo > 3 || outParam == IntPtr.Zero) return;
+            if (playerNo < 0 || playerNo >= Players.Max || outParam == IntPtr.Zero) return;
             for (int axis = 0; axis < 2; axis++)
             {
                 float v = Native.ReadFloat(new IntPtr(outParam.ToInt64() + 4 + axis * 4));
@@ -125,7 +127,7 @@ namespace EterniaCoop
 
         public static void OnInputInfo(IntPtr arr, int count, int playerNo)
         {
-            if (playerNo < 0 || playerNo > 3 || arr == IntPtr.Zero) return;
+            if (playerNo < 0 || playerNo >= Players.Max || arr == IntPtr.Zero) return;
             var live = liveEntries[playerNo];
             lock (live)
                 for (int i = 0; i < count; i++)
@@ -140,28 +142,28 @@ namespace EterniaCoop
 
         static string Drain(int[] counters)
         {
-            var parts = new string[5];
-            for (int i = 0; i < 5; i++) parts[i] = (i == 4 ? "other" : "P" + (i + 1)) + "=" + Interlocked.Exchange(ref counters[i], 0);
+            var parts = new string[Players.Max + 1];
+            for (int i = 0; i < parts.Length; i++) parts[i] = (i == Players.Max ? "other" : "P" + (i + 1)) + "=" + Interlocked.Exchange(ref counters[i], 0);
             return string.Join(" ", parts);
         }
 
         static string DrainSticks()
         {
             var sb = new System.Text.StringBuilder();
-            for (int p = 0; p < 4; p++)
+            for (int p = 0; p < Players.Max; p++)
                 if (stickPeak[p * 4] != 0 || stickPeak[p * 4 + 1] != 0 || stickPeak[p * 4 + 2] != 0 || stickPeak[p * 4 + 3] != 0)
                     sb.AppendFormat(" P{0} L({1:0.00},{2:0.00}) R({3:0.00},{4:0.00})", p + 1, stickPeak[p * 4], stickPeak[p * 4 + 1], stickPeak[p * 4 + 2], stickPeak[p * 4 + 3]);
             Array.Clear(stickPeak, 0, stickPeak.Length);
             return sb.ToString();
         }
 
-        // Entries players 2-4 had that player 1 didn't, plus player 1's active entries.
+        // Entries players 2-6 had that player 1 didn't, plus player 1's active entries.
         static string DrainEntries()
         {
             var sb = new System.Text.StringBuilder();
             Dictionary<int, string> p0;
             lock (liveEntries[0]) { p0 = new Dictionary<int, string>(liveEntries[0]); liveEntries[0].Clear(); }
-            for (int p = 1; p < 4; p++)
+            for (int p = 1; p < Players.Max; p++)
                 lock (liveEntries[p])
                 {
                     foreach (var kv in liveEntries[p]) if (!p0.ContainsKey(kv.Key)) sb.Append("\n    P" + (p + 1) + " only: " + kv.Value);
@@ -178,7 +180,7 @@ namespace EterniaCoop
             foreach (var d in InputSystem.devices)
                 Plugin.Log.LogMessage("  #" + d.deviceId + "  " + d.layout + "  \"" + d.displayName + "\"  " + d.path);
             Plugin.Log.LogMessage("---- UgxInputPlayers ----");
-            for (int i = 0; i < 4; i++)
+            for (int i = 0; i < Players.Created; i++)
             {
                 object p = Players.Get(i);
                 if (p == null) { Plugin.Log.LogMessage("  player " + (i + 1) + ": <none>"); continue; }

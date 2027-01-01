@@ -1,5 +1,5 @@
-// Eternia Co-op - local 4-player co-op for Tales of Eternia Remastered: controllers 2-4 drive party slots 2-4
-// in battle, the way the PS1 version's multitap mode did.
+// Eternia Co-op - local co-op for Tales of Eternia Remastered: controllers 2-4 drive party slots 2-4 in battle, the
+// way the PS1 version's multitap mode did (and controllers 5-6 Six Person Battle Expansion's 5th and 6th members).
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
@@ -13,7 +13,7 @@ namespace EterniaCoop
     [BepInPlugin(Guid, Name, Version)]
     public class Plugin : BaseUnityPlugin
     {
-        public const string Guid = "eterniacoop", Name = "Eternia Co-op", Version = "2.0.0";
+        public const string Guid = "eterniacoop", Name = "Eternia Co-op", Version = "2.1.0";
 
         internal static ManualLogSource Log;
         internal static volatile bool CoopActive;   // set once the native patches and hooks are in
@@ -29,7 +29,7 @@ namespace EterniaCoop
 #if COOP_DEBUG
             ResearchTools.Bind(Config);
             RosterUnlock.Bind(Config);
-            BotPlayers.Bind(Config);
+            BotPlayers.Bind(Config); TestDriver.Bind(Config); HeapCheck.Bind(Config);
 #endif
             CharacterChoice.Bind(Config);
 #if COOP_DEBUG
@@ -70,7 +70,6 @@ namespace EterniaCoop
 #if COOP_DEBUG
             UncropProbe.Update(Time.unscaledTime);
             WaterInput.Report(Time.unscaledTime);
-            CoopBattleInput.SlicesDuringBuilder = UncropProbe.WaterSlices.Value;
 #endif
             RumbleRouter.Update(Settings.RumbleSeconds.Value);
             if (CoopActive) WaterCompat.Update(CoopCamera.Steering);
@@ -98,7 +97,7 @@ namespace EterniaCoop
             // Field control: outside battle, player 1's controls go to the chosen player; back the moment a battle starts.
             // (By the battle running, not the actor list: that stays set after a battle, which kept the field on player 1.)
             int field = CoopActive && Settings.AutoAssignControllers.Value && Features.CoopBattle && Native.Base != 0 &&
-                !inBattle ? Mathf.Clamp(Settings.FieldControl.Value, 0, 3) : 0;
+                !inBattle ? Players.FieldChoice() : 0;
             // The battle menu belongs to whoever opened it (block + 1 in Rva.MenuOpener; 0 = paused with Start, no owner).
             int owner = share ? Marshal.ReadByte(Native.At(Rva.MenuOpener)) - 1 : -1;
             if (owner >= 0) owner = CharacterChoice.InputOfBlock(owner);   // the block's input player (character choice)
@@ -108,13 +107,14 @@ namespace EterniaCoop
             if (Players.WaitRelease && (!share || !Players.AnyHeld(owner))) Players.WaitRelease = false;
             // Character choice swaps devices for the length of a battle: reassign the moment one starts or ends.
             if (inBattle != CharacterChoice.InBattle) { CharacterChoice.InBattle = inBattle; changed = true; }
+            if (CharacterChoice.SixChanged) { CharacterChoice.SixChanged = false; changed = true; }
             if (CoopActive && Native.Base != 0) CoopBattleInput.LeaderAfterBattle(inBattle, Time.unscaledTime);
             if (changed && Players.InputManager != null)
             {
                 Players.ShareWithPlayer1 = share;
                 Players.MenuOwner = owner;
                 Players.FieldPlayer = field;
-                Players.AutoAssign(Settings.KeyboardPlayer.Value);
+                if (Settings.AutoAssignControllers.Value) Players.AutoAssign(Settings.KeyboardPlayer.Value);
             }
             if (CoopActive && Players.InputManager != null && Time.unscaledTime >= nextAssign)
             {
@@ -127,6 +127,8 @@ namespace EterniaCoop
             ResearchTools.Update(Config);
             RosterUnlock.Update();
             BotPlayers.Update();
+            TestDriver.Update();
+            HeapCheck.Update();
             CodeDiff.Update();
             SixPersonCompat.Report();
 #endif

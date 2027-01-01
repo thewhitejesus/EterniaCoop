@@ -92,7 +92,7 @@ namespace EterniaCoop
                 "40 53 48 83 EC 20 48 8B 15 ?? ?? ?? ?? 48 85 D2 74 ?? 48 63 8A 08 00 00 02 48 8D 5A 08 48 03 D9 44 8D 41 18 8D 43 03 83 E0 FC 2B C3 44 03 C0 41 81 F8 00 00 00 02 77 ?? 44 89 82 08 00 00 02 EB ?? 33 DB 0F BF 0D ?? ?? ?? ??"),
             new Site("FillY", "Ground", new[] { 0xDACF9 }, 11, SiteKind.Data, 3, 7, 0, null, 0,
                 "66 89 0D ?? ?? ?? ?? 66 83 E9 74 66 89 0D ?? ?? ?? ?? 66 89 05 ?? ?? ?? ?? 66 89 05 ?? ?? ?? ??"),
-            new Site("ZoomNow", "Ground", new[] { 0xD7831 }, 7, SiteKind.Data, 4, 8, 0, null, 0,
+            new Site("ZoomNow", "Camera", new[] { 0xD7831 }, 7, SiteKind.Data, 4, 8, 0, null, 0,
                 "B9 60 01 00 00 75 ?? 44 0F BF 0D ?? ?? ?? ?? 41 81 C1 00 FE FF FF"),
             new Site("DrawStateA", "Ground", new[] { 0x11E42F }, 5, SiteKind.Data, 2, 10, 0, null, 0,
                 "B8 01 00 00 00 C7 05 ?? ?? ?? ?? FF FF FF FF C7 05 ?? ?? ?? ?? FF FF FF FF"),

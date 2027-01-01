@@ -1,5 +1,29 @@
 # Changelog
 
+## 2.1.0 - 2026-12-31
+- **Up to 6 players, with Six Person Battle Expansion.** Players 5 and 6 control its 5th and 6th party members, with
+  their own controllers, rumble, radar number and colour, target switching and battle menu. The controller manager shows
+  P5 and P6 while that mod is installed; without it nothing changes. An existing `ForcePlayerCount = 4` (the old
+  default) becomes 6. Thanks to KaiKiske for the request.
+- Opening the controller manager with L3 + R3 during a battle no longer switches the leader to Auto (R3 is the game's own
+  button for that).
+- With Six Person Battle Expansion, a fourth party member picked in its Party Editor is now controlled by player 4 (they
+  stayed on Auto when the story party has only three members).
+- If Six Person Battle Expansion is installed but doesn't support your game version, the log now says so and players 5
+  and 6's controllers go back to the other players. Saved choices for them wait until it works again.
+- **Works better next to Six Person 3.9 and its Character Add-On 2.8**: the add-on no longer shuts itself off at startup (this needs
+  BepInEx 6 Bridge 1.0.3, included), and neither do Six Person's save notice controls.
+- Swapping characters mid-battle no longer carries over the last player's held buttons or combo.
+- **Character choice:** two people can no longer end up on the same character, and nobody is left without one when the
+  party or the number of players changes. Taking someone's character swaps the two of you, and nobody else's saved pick
+  changes - also one that can't be played at the moment because the party is smaller.
+- If a player's controller drops while they pick a target, the battle carries on instead of staying paused.
+- A hit's rumble can no longer get lost when two land at once.
+- `AutoAssignControllers = false` is respected when a battle starts or ends too.
+- Steadier after game updates: the co-op setup is checked in full before anything is changed and put back if a step fails, and the camera needs every
+  address it writes to. Removed two `[Advanced]` switches that could only break the game (`ScaleRemapBuffer`,
+  `HelpersPlayer0Only`), and `JoinMode` now only takes 0 or 1.
+
 ## 2.0.0 - 2026-11-19
 - **The victory pose is framed on the party again.** When the last enemy fell, the co-op camera froze where the fight
   ended - often far to the right, where the enemies were - and the victory pose, which puts the party back in

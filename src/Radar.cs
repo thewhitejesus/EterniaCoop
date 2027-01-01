@@ -25,19 +25,20 @@ namespace EterniaCoop
         static volatile int tick;
         static int seenTick, staleFrames;
 
-        public static void Mark(bool[] wanted, int players)
+        public static void Mark(bool[] played)
         {
-            humans[0] = true;
-            for (int b = 1; b < 6; b++) humans[b] = wanted[b] && (b >= 4 || b < players);
+            for (int b = 0; b < humans.Length; b++) humans[b] = played[b];
             tick++;
         }
 
-        // Players 1-4: blue, green, yellow, pink (the PS1 used orange, blue, green, purple; changed by request, away from
-        // the enemies' red and the line's purple). Enemies keep the PS1's red; Six Person's slots 5-6 (no player): grey.
+        // Players 1-6: blue, green, yellow, pink, cyan, orange (the PS1's four were orange, blue, green, purple; changed by
+        // request, away from the enemies' red and the line's purple). Enemies keep the PS1's red; a member no player can
+        // take: grey.
         static readonly Color[] PlayerColor =
         {
             new Color32(0x60, 0xA8, 0xFF, 0xFF), new Color32(0x70, 0xF0, 0x70, 0xFF),
             new Color32(0xF8, 0xE0, 0x50, 0xFF), new Color32(0xF8, 0x88, 0xE0, 0xFF),
+            new Color32(0x50, 0xE8, 0xF0, 0xFF), new Color32(0xFF, 0xA0, 0x40, 0xFF),
         };
         static readonly Color EnemyColor = new Color32(0xF0, 0x40, 0x40, 0xFF), NoPlayerColor = new Color32(0xA0, 0xA0, 0xA0, 0xFF);
         static readonly Color FieldColor = new Color32(0x80, 0x00, 0x00, 0xFF), ViewColor = new Color32(0x40, 0x00, 0x80, 0xFF);
@@ -171,7 +172,7 @@ namespace EterniaCoop
             Place(field, FieldLeft * sx, LineY * s, (FieldRight - FieldLeft) * sx, thick);
 
             // The part on screen: centred on the camera (scroll = -(centre x >> 4)), as wide as the zoom shows.
-            int zoomAt = Features.Ground ? Rva.ZoomNow : Rva.CamZoom;
+            int zoomAt = Features.Camera ? Rva.ZoomNow : Rva.CamZoom;
             float centre = 160f - Marshal.ReadInt16(Native.At(Rva.CamScrollNow)) / 8f;
             float half = CoopCamera.ViewWidth(Marshal.ReadInt16(Native.At(zoomAt))) / 16f;
             float left = Mathf.Max(FieldLeft, centre - half), right = Mathf.Min(FieldRight, centre + half);
@@ -196,8 +197,7 @@ namespace EterniaCoop
                         int block = Marshal.ReadByte(a, Actor.Block);
                         if (block >= GlyphE) continue;
                         bool human = humans[block] && Marshal.ReadByte(a, Actor.Control) != 0;
-                        int player = block < 4 ? block : -1;
-                        player = CharacterChoice.PersonOfBlock(block);   // the number and colour of whoever plays it
+                        int player = CharacterChoice.PersonOfBlock(block);   // -1: nobody; else the number and colour of whoever plays it
                         glyph = player >= 0 ? player : block;
                         // On Auto: the slot's colour, dimmed (the player who would take it by joining).
                         color = player < 0 ? NoPlayerColor : human ? PlayerColor[player] : Color.Lerp(PlayerColor[player], Color.black, 0.45f);
